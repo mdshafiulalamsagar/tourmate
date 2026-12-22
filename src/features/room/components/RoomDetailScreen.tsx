@@ -162,7 +162,12 @@ export function RoomDetailScreen() {
     );
   }
 
-  const inviteCode = room.inviteCode;
+  // Capture non-null room fields so nested handlers keep strict typing.
+  const currentRoom = room;
+  const currentRoomId = currentRoom.id;
+  const currentRoomName = currentRoom.name;
+  const inviteCode = currentRoom.inviteCode;
+
   async function handleCopyInviteCode() {
     try {
       await navigator.clipboard.writeText(inviteCode);
@@ -175,14 +180,14 @@ export function RoomDetailScreen() {
 
   async function handleDeleteRoom() {
     const confirmed = window.confirm(
-      `Delete room "${room.name}" and all its budget, roadmap, notice, and checklist data? This cannot be undone.`,
+      `Delete room "${currentRoomName}" and all its budget, roadmap, notice, and checklist data? This cannot be undone.`,
     );
     if (!confirmed) return;
 
     setDeleting(true);
     setActionError(null);
     try {
-      await deleteRoom(room.id, room.inviteCode);
+      await deleteRoom(currentRoomId, inviteCode);
       navigate('/');
     } catch (deleteError) {
       setActionError(
@@ -195,7 +200,10 @@ export function RoomDetailScreen() {
     }
   }
 
-  const countdownLabel = getCountdownLabel(room.startDate, room.endDate);
+  const countdownLabel = getCountdownLabel(
+    currentRoom.startDate,
+    currentRoom.endDate,
+  );
 
   return (
     <main className="min-h-screen bg-surface-light p-6 dark:bg-surface-dark">
@@ -214,14 +222,14 @@ export function RoomDetailScreen() {
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <h1 className="text-2xl font-semibold text-neutral-900 dark:text-neutral-100">
-                {room.name}
+                {currentRoom.name}
               </h1>
               <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-                {room.destination}
+                {currentRoom.destination}
               </p>
               <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-500">
-                {formatRoomDate(room.startDate)} -{' '}
-                {formatRoomDate(room.endDate)}
+                {formatRoomDate(currentRoom.startDate)} -{' '}
+                {formatRoomDate(currentRoom.endDate)}
               </p>
               {countdownLabel && (
                 <p className="mt-2 text-sm font-medium text-brand-primary">
@@ -235,7 +243,7 @@ export function RoomDetailScreen() {
               </p>
               <div className="mt-1 flex items-center justify-end gap-2">
                 <p className="font-mono text-lg text-neutral-900 dark:text-neutral-100">
-                  {room.inviteCode}
+                  {currentRoom.inviteCode}
                 </p>
                 <button
                   type="button"
@@ -278,7 +286,7 @@ export function RoomDetailScreen() {
         {showEditForm && isLeader && (
           <div className="mt-4">
             <EditRoomForm
-              room={room}
+              room={currentRoom}
               onDone={() => setShowEditForm(false)}
               onCancel={() => setShowEditForm(false)}
             />
@@ -341,9 +349,10 @@ export function RoomDetailScreen() {
                 {!membersLoading && members.length > 0 && (
                   <ul className="divide-y divide-neutral-200 dark:divide-neutral-800">
                     {members.map((member) => {
-                      const role = room.memberRoles[member.uid] ?? 'member';
+                      const role =
+                        currentRoom.memberRoles[member.uid] ?? 'member';
                       const canEditRole =
-                        isLeader && member.uid !== room.leaderId;
+                        isLeader && member.uid !== currentRoom.leaderId;
 
                       return (
                         <li
@@ -367,7 +376,7 @@ export function RoomDetailScreen() {
                           <div>
                             {canEditRole ? (
                               <MemberRoleSelect
-                                roomId={room.id}
+                                roomId={currentRoom.id}
                                 userId={member.uid}
                                 currentRole={role}
                               />
@@ -386,14 +395,14 @@ export function RoomDetailScreen() {
             </section>
           )}
 
-          {tab === 'itinerary' && <ItineraryScreen room={room} />}
+          {tab === 'itinerary' && <ItineraryScreen room={currentRoom} />}
           {tab === 'budget' && (
-            <BudgetScreen room={room} members={members} />
+            <BudgetScreen room={currentRoom} members={members} />
           )}
           {tab === 'notice' && (
-            <NoticeScreen room={room} members={members} />
+            <NoticeScreen room={currentRoom} members={members} />
           )}
-          {tab === 'checklist' && <ChecklistScreen room={room} />}
+          {tab === 'checklist' && <ChecklistScreen room={currentRoom} />}
         </div>
       </div>
     </main>
