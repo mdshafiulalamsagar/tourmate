@@ -1,0 +1,21 @@
+// Import the functions you need from the SDKs you need
+import { initializeApp } from "firebase/app";
+import { getAnalytics } from "firebase/analytics";
+// TODO: Add SDKs for Firebase products that you want to use
+// https://firebase.google.com/docs/web/setup#available-libraries
+
+// Your web app's Firebase configuration
+// For Firebase JS SDK v7.20.0 and later, measurementId is optional
+const firebaseConfig = {
+  apiKey: "AIzaSyDZ63qSi9Zca1L19bNYh4D0EWRD_yqjX2s",
+  authDomain: "tourmate-22.firebaseapp.com",
+  projectId: "tourmate-22",
+  storageBucket: "tourmate-22.firebasestorage.app",
+  messagingSenderId: "801248509461",
+  appId: "1:801248509461:web:7b92807e7ff5a25884d81c",
+  measurementId: "G-6BQ6E10Z9M"
+};
+
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
+const analytics = getAnalytics(app);
