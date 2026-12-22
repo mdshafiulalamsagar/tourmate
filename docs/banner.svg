@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0F1115"/>
+      <stop offset="100%" stop-color="#161B22"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1F6FEB"/>
+      <stop offset="100%" stop-color="#0D9488"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="320" rx="16" fill="url(#bg)"/>
+
+  <!-- Subtle decorative grid -->
+  <g stroke="#1F6FEB" stroke-opacity="0.08" stroke-width="1">
+    <path d="M0 80 H1280 M0 160 H1280 M0 240 H1280"/>
+    <path d="M160 0 V320 M320 0 V320 M480 0 V320 M640 0 V320 M800 0 V320 M960 0 V320 M1120 0 V320"/>
+  </g>
+
+  <!-- Route path graphic -->
+  <path d="M 860 220 C 940 100, 1040 260, 1140 130" fill="none" stroke="url(#accent)" stroke-width="4" stroke-dasharray="10 8" stroke-linecap="round"/>
+  <circle cx="860" cy="220" r="8" fill="#1F6FEB"/>
+  <circle cx="1140" cy="130" r="12" fill="#0D9488"/>
+
+  <!-- Brand icon -->
+  <g transform="translate(72, 92)">
+    <rect width="88" height="88" rx="20" fill="url(#accent)"/>
+    <path d="M22 62 L40 30 L52 46 L64 26 L74 62 Z" fill="#FFFFFF"/>
+  </g>
+
+  <!-- Title and tagline -->
+  <text x="192" y="146" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="52" font-weight="700" fill="#ECEFF3">
+    TourMate
+  </text>
+  <text x="192" y="192" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="20" font-weight="400" fill="#9AA4B2">
+    Group Tour Planning, Shared Budget Tracking &amp; Roadmap Coordination
+  </text>
+  <text x="192" y="230" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="15" font-weight="500" fill="#1F6FEB">
+    React  /  TypeScript  /  Tailwind CSS  /  Firebase  /  PWA
+  </text>
+</svg>

@@ -25,3 +25,27 @@ dist-ssr
 .env
 .env.local
 .env.*.local
+
+# Dependencies
+node_modules
+
+# Production build
+dist
+dist-ssr
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Firebase CLI logs
+firebase-debug.log
+.firebase/
+
+# Editor and OS files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.local
+*.log
