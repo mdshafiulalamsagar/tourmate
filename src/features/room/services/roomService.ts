@@ -1,8 +1,10 @@
 import {
   arrayUnion,
   collection,
+  deleteDoc,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   query,
   serverTimestamp,
@@ -22,6 +24,14 @@ import type { CreateRoomInput, MemberRole, Room } from '../types/room';
 const INVITE_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const INVITE_CODE_LENGTH = 8;
 const INVITE_CODE_MAX_ATTEMPTS = 5;
+
+// Subcollections that must be removed when a room is deleted.
+const ROOM_SUBCOLLECTIONS = [
+  'transactions',
+  'spots',
+  'notices',
+  'checklistItems',
+];
 
 /**
  * Generates a random invite code using an unambiguous character set.
@@ -101,8 +111,6 @@ export async function createRoom(
     [leaderId]: 'leader',
   };
 
-  // Pre-generate the room reference so the room document and the invite
-  // code mirror can share the generated room id inside a single batch.
   const roomRef = doc(collection(db, 'rooms'));
   const inviteRef = doc(db, 'inviteCodes', inviteCode);
 
@@ -242,9 +250,6 @@ export async function joinRoomByInviteCode(
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
-    // The Firestore rules reject the update when the user is already
-    // a member (including the leader). Translate the permission error
-    // into a readable message instead of leaking internal details.
     if (
       typeof error === 'object' &&
       error !== null &&
@@ -257,4 +262,55 @@ export async function joinRoomByInviteCode(
   }
 
   return roomId;
+}
+
+/**
+ * Updates the editable details of an existing room.
+ * Intended for use by the room leader.
+ */
+export async function updateRoomDetails(
+  roomId: string,
+  input: CreateRoomInput,
+): Promise<void> {
+  await updateDoc(doc(db, 'rooms', roomId), {
+    name: input.name.trim(),
+    destination: input.destination.trim(),
+    startDate: input.startDate,
+    endDate: input.endDate,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+/**
+ * Deletes a room together with its subcollections and invite code mirror.
+ * Intended for use by the room leader.
+ */
+export async function deleteRoom(
+  roomId: string,
+  inviteCode: string,
+): Promise<void> {
+  // Remove every document inside each known subcollection in batches.
+  for (const subcollectionName of ROOM_SUBCOLLECTIONS) {
+    const snapshot = await getDocs(
+      collection(db, 'rooms', roomId, subcollectionName),
+    );
+
+    const docs = snapshot.docs;
+    for (let i = 0; i < docs.length; i += 400) {
+      const batch = writeBatch(db);
+      docs.slice(i, i + 400).forEach((docSnapshot) => {
+        batch.delete(docSnapshot.ref);
+      });
+      await batch.commit();
+    }
+  }
+
+  // Remove the invite code mirror first while the room document still exists,
+  // because the security rules check the room leader for this deletion.
+  if (inviteCode) {
+    await deleteDoc(doc(db, 'inviteCodes', inviteCode));
+  }
+
+  // Finally remove the room document itself.
+  await deleteDoc(doc(db, 'rooms', roomId));
 }

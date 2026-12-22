@@ -8,6 +8,7 @@ import {
   query,
   serverTimestamp,
   updateDoc,
+  writeBatch,
   type Timestamp,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -130,4 +131,24 @@ export async function deleteSpot(
   spotId: string,
 ): Promise<void> {
   await deleteDoc(doc(db, 'rooms', roomId, 'spots', spotId));
+}
+
+/**
+ * Rewrites the `order` field of every spot in a single atomic batch so
+ * the roadmap appears in the given sequence for all connected members.
+ */
+export async function reorderSpots(
+  roomId: string,
+  orderedSpotIds: string[],
+): Promise<void> {
+  if (orderedSpotIds.length === 0) return;
+
+  const batch = writeBatch(db);
+  orderedSpotIds.forEach((spotId, index) => {
+    batch.update(doc(db, 'rooms', roomId, 'spots', spotId), {
+      order: index,
+      updatedAt: serverTimestamp(),
+    });
+  });
+  await batch.commit();
 }

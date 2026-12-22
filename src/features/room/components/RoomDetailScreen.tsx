@@ -1,14 +1,17 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { useAuthStore } from '@/features/auth/stores/authStore';
 import { BudgetScreen } from '@/features/budget/components/BudgetScreen';
+import { ChecklistScreen } from '@/features/checklist/components/ChecklistScreen';
 import { ItineraryScreen } from '@/features/itinerary/components/ItineraryScreen';
 import { NoticeScreen } from '@/features/notice/components/NoticeScreen';
 import { ThemeToggle } from '@/shared/components/ThemeToggle';
 import { useRoom } from '../hooks/useRoom';
 import { useRoomMembers } from '../hooks/useRoomMembers';
+import { deleteRoom } from '../services/roomService';
 import type { MemberRole } from '../types/room';
+import { EditRoomForm } from './EditRoomForm';
 import { MemberRoleSelect } from './MemberRoleSelect';
 
 /**
@@ -35,14 +38,63 @@ function formatRole(role: MemberRole | undefined): string {
   return role.charAt(0).toUpperCase() + role.slice(1);
 }
 
-type TabKey = 'overview' | 'budget' | 'itinerary' | 'notice';
+const MS_PER_DAY = 1000 * 60 * 60 * 24;
+
+/**
+ * Returns a short countdown label describing the tour status
+ * relative to the current date.
+ */
+function getCountdownLabel(startValue: unknown, endValue: unknown): string {
+  if (!startValue || !endValue) return '';
+  if (typeof startValue !== 'object' || typeof endValue !== 'object') return '';
+
+  const startObj = startValue as { toDate?: () => Date };
+  const endObj = endValue as { toDate?: () => Date };
+  if (
+    typeof startObj.toDate !== 'function' ||
+    typeof endObj.toDate !== 'function'
+  ) {
+    return '';
+  }
+
+  const start = startObj.toDate();
+  const end = endObj.toDate();
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return '';
+
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startDay = new Date(
+    start.getFullYear(),
+    start.getMonth(),
+    start.getDate(),
+  );
+  const endDay = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+
+  if (today < startDay) {
+    const days = Math.ceil(
+      (startDay.getTime() - today.getTime()) / MS_PER_DAY,
+    );
+    return days === 1 ? 'Starts tomorrow' : `Starts in ${days} days`;
+  }
+
+  if (today > endDay) return 'Tour completed';
+
+  const totalDays =
+    Math.round((endDay.getTime() - startDay.getTime()) / MS_PER_DAY) + 1;
+  const currentDay =
+    Math.round((today.getTime() - startDay.getTime()) / MS_PER_DAY) + 1;
+  return `Ongoing - Day ${currentDay} of ${totalDays}`;
+}
+
+type TabKey = 'overview' | 'budget' | 'itinerary' | 'notice' | 'checklist';
 
 /**
  * Room detail screen.
- * Shows the room header, tab navigation, and the active tab's content.
- * The leader can change other members' roles via dropdowns in the overview tab.
+ * Shows the room header, countdown, leader actions, tab navigation,
+ * and the active tab's content.
  */
 export function RoomDetailScreen() {
+  const navigate = useNavigate();
   const { roomId } = useParams<{ roomId: string }>();
   const user = useAuthStore((state) => state.user);
   const { room, loading, error } = useRoom(roomId);
@@ -51,6 +103,9 @@ export function RoomDetailScreen() {
   );
   const [tab, setTab] = useState<TabKey>('overview');
   const [copied, setCopied] = useState(false);
+  const [showEditForm, setShowEditForm] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   if (loading) {
     return (
@@ -107,10 +162,6 @@ export function RoomDetailScreen() {
     );
   }
 
-    /**
-   * Copies the room invite code to the clipboard and shows a brief
-   * "Copied" confirmation label on the button.
-   */
   const inviteCode = room.inviteCode;
   async function handleCopyInviteCode() {
     try {
@@ -121,6 +172,30 @@ export function RoomDetailScreen() {
       console.error('Failed to copy invite code:', copyError);
     }
   }
+
+  async function handleDeleteRoom() {
+    const confirmed = window.confirm(
+      `Delete room "${room.name}" and all its budget, roadmap, notice, and checklist data? This cannot be undone.`,
+    );
+    if (!confirmed) return;
+
+    setDeleting(true);
+    setActionError(null);
+    try {
+      await deleteRoom(room.id, room.inviteCode);
+      navigate('/');
+    } catch (deleteError) {
+      setActionError(
+        deleteError instanceof Error
+          ? deleteError.message
+          : 'Could not delete the room.',
+      );
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  const countdownLabel = getCountdownLabel(room.startDate, room.endDate);
 
   return (
     <main className="min-h-screen bg-surface-light p-6 dark:bg-surface-dark">
@@ -148,6 +223,11 @@ export function RoomDetailScreen() {
                 {formatRoomDate(room.startDate)} -{' '}
                 {formatRoomDate(room.endDate)}
               </p>
+              {countdownLabel && (
+                <p className="mt-2 text-sm font-medium text-brand-primary">
+                  {countdownLabel}
+                </p>
+              )}
             </div>
             <div className="rounded-sm bg-neutral-100 px-3 py-2 text-right dark:bg-neutral-800">
               <p className="text-xs uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
@@ -167,9 +247,45 @@ export function RoomDetailScreen() {
               </div>
             </div>
           </div>
+
+          {isLeader && (
+            <div className="mt-4 flex flex-wrap gap-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
+              <button
+                type="button"
+                onClick={() => setShowEditForm(true)}
+                className="rounded-sm border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 transition hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
+              >
+                Edit room
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteRoom}
+                disabled={deleting}
+                className="rounded-sm border border-status-error px-3 py-1.5 text-xs font-medium text-status-error transition hover:bg-status-error/10 disabled:opacity-60"
+              >
+                {deleting ? 'Deleting...' : 'Delete room'}
+              </button>
+            </div>
+          )}
+
+          {actionError && (
+            <p className="mt-3 rounded-sm border border-status-error px-3 py-2 text-sm text-status-error">
+              {actionError}
+            </p>
+          )}
         </header>
 
-        <nav className="mt-6 flex border-b border-neutral-200 dark:border-neutral-800">
+        {showEditForm && isLeader && (
+          <div className="mt-4">
+            <EditRoomForm
+              room={room}
+              onDone={() => setShowEditForm(false)}
+              onCancel={() => setShowEditForm(false)}
+            />
+          </div>
+        )}
+
+        <nav className="mt-6 flex flex-wrap border-b border-neutral-200 dark:border-neutral-800">
           <TabButton
             active={tab === 'overview'}
             onClick={() => setTab('overview')}
@@ -193,6 +309,12 @@ export function RoomDetailScreen() {
             onClick={() => setTab('notice')}
           >
             Notice
+          </TabButton>
+          <TabButton
+            active={tab === 'checklist'}
+            onClick={() => setTab('checklist')}
+          >
+            Checklist
           </TabButton>
         </nav>
 
@@ -271,6 +393,7 @@ export function RoomDetailScreen() {
           {tab === 'notice' && (
             <NoticeScreen room={room} members={members} />
           )}
+          {tab === 'checklist' && <ChecklistScreen room={room} />}
         </div>
       </div>
     </main>

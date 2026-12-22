@@ -1,10 +1,14 @@
-import { useState } from 'react';
+import { useState, type DragEvent } from 'react';
 
 import { useAuthStore } from '@/features/auth/stores/authStore';
 import type { Room } from '@/features/room/types/room';
 import { formatCurrency } from '@/shared/utils/format';
 import { useSpots } from '../hooks/useSpots';
-import { deleteSpot, setSpotCompleted } from '../services/itineraryService';
+import {
+  deleteSpot,
+  reorderSpots,
+  setSpotCompleted,
+} from '../services/itineraryService';
 import type { Spot } from '../types/spot';
 import { formatPlannedAt } from '../utils/spotFormat';
 import { SpotForm } from './SpotForm';
@@ -19,15 +23,17 @@ type FormState =
   | { mode: 'edit'; spot: Spot };
 
 /**
- * Itinerary section of a room.
- * Shows a roadmap of spots ordered by the planner.
+ * Roadmap section of a room.
+ * Shows a timeline of spots ordered by the planner.
  * Completed spots are marked with a check and dimmed.
- * Only leader and planner can add, edit, complete, or delete spots.
+ * Only leader and planner can add, edit, complete, delete, or reorder spots.
  */
 export function ItineraryScreen({ room }: ItineraryScreenProps) {
   const user = useAuthStore((state) => state.user);
   const { spots, loading, error } = useSpots(room.id);
   const [formState, setFormState] = useState<FormState>({ mode: 'none' });
+  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
   const role = user ? room.memberRoles[user.uid] : undefined;
   const canManage = role === 'leader' || role === 'planner';
@@ -59,6 +65,77 @@ export function ItineraryScreen({ room }: ItineraryScreenProps) {
     } catch (err) {
       console.error('Failed to delete spot:', err);
     }
+  }
+
+  /**
+   * Persists a new ordering of spots to Firestore.
+   */
+  async function persistOrder(ordered: Spot[]) {
+    try {
+      await reorderSpots(
+        room.id,
+        ordered.map((item) => item.id),
+      );
+    } catch (err) {
+      console.error('Failed to reorder spots:', err);
+    }
+  }
+
+  /**
+   * Moves a spot up or down by one position using the Up / Down buttons.
+   */
+  function handleMoveBy(index: number, direction: -1 | 1) {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= spots.length) return;
+
+    const next = [...spots];
+    const [moved] = next.splice(index, 1);
+    next.splice(targetIndex, 0, moved);
+    void persistOrder(next);
+  }
+
+  function handleDragStart(
+    event: DragEvent<HTMLDivElement>,
+    index: number,
+  ) {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', String(index));
+    setDraggedIndex(index);
+  }
+
+  function handleDragOver(
+    event: DragEvent<HTMLLIElement>,
+    targetIndex: number,
+  ) {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    setDragOverIndex(targetIndex);
+  }
+
+  function handleDrop(
+    event: DragEvent<HTMLLIElement>,
+    targetIndex: number,
+  ) {
+    event.preventDefault();
+
+    const rawIndex =
+      draggedIndex ?? Number(event.dataTransfer.getData('text/plain'));
+    setDraggedIndex(null);
+    setDragOverIndex(null);
+
+    if (!Number.isFinite(rawIndex)) return;
+    if (rawIndex === targetIndex) return;
+    if (rawIndex < 0 || rawIndex >= spots.length) return;
+
+    const next = [...spots];
+    const [moved] = next.splice(rawIndex, 1);
+    next.splice(targetIndex, 0, moved);
+    void persistOrder(next);
+  }
+
+  function handleDragEnd() {
+    setDraggedIndex(null);
+    setDragOverIndex(null);
   }
 
   return (
@@ -122,6 +199,12 @@ export function ItineraryScreen({ room }: ItineraryScreenProps) {
           Roadmap
         </h3>
 
+        {canManage && spots.length > 1 && (
+          <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-500">
+            Use the drag handle or Up and Down buttons to reorder spots.
+          </p>
+        )}
+
         <div className="mt-3">
           {loading && (
             <p className="text-sm text-neutral-600 dark:text-neutral-400">
@@ -148,14 +231,26 @@ export function ItineraryScreen({ room }: ItineraryScreenProps) {
 
           {!loading && spots.length > 0 && (
             <ol className="relative space-y-4 border-l-2 border-neutral-200 pl-6 dark:border-neutral-800">
-              {spots.map((spot) => (
+              {spots.map((spot, index) => (
                 <SpotItem
                   key={spot.id}
                   spot={spot}
+                  index={index}
+                  total={spots.length}
                   canManage={canManage}
+                  isDragging={draggedIndex === index}
+                  isDragOver={
+                    dragOverIndex === index && draggedIndex !== index
+                  }
                   onEdit={() => setFormState({ mode: 'edit', spot })}
                   onDelete={() => handleDelete(spot)}
                   onToggleComplete={() => handleToggleComplete(spot)}
+                  onMoveUp={() => handleMoveBy(index, -1)}
+                  onMoveDown={() => handleMoveBy(index, 1)}
+                  onDragStart={(event) => handleDragStart(event, index)}
+                  onDragOver={(event) => handleDragOver(event, index)}
+                  onDrop={(event) => handleDrop(event, index)}
+                  onDragEnd={handleDragEnd}
                 />
               ))}
             </ol>
@@ -168,10 +263,20 @@ export function ItineraryScreen({ room }: ItineraryScreenProps) {
 
 interface SpotItemProps {
   spot: Spot;
+  index: number;
+  total: number;
   canManage: boolean;
+  isDragging: boolean;
+  isDragOver: boolean;
   onEdit: () => void;
   onDelete: () => void;
   onToggleComplete: () => void;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+  onDragStart: (event: DragEvent<HTMLDivElement>) => void;
+  onDragOver: (event: DragEvent<HTMLLIElement>) => void;
+  onDrop: (event: DragEvent<HTMLLIElement>) => void;
+  onDragEnd: () => void;
 }
 
 /**
@@ -180,15 +285,29 @@ interface SpotItemProps {
  */
 function SpotItem({
   spot,
+  index,
+  total,
   canManage,
+  isDragging,
+  isDragOver,
   onEdit,
   onDelete,
   onToggleComplete,
+  onMoveUp,
+  onMoveDown,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onDragEnd,
 }: SpotItemProps) {
   const plannedLabel = formatPlannedAt(spot.plannedAt);
 
   return (
-    <li className="relative">
+    <li
+      className="relative"
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+    >
       {/* Timeline dot. Sits on the left border of the list. */}
       <span
         className={`absolute -left-[33px] top-4 flex h-5 w-5 items-center justify-center rounded-full border-2 ${
@@ -216,10 +335,14 @@ function SpotItem({
 
       <article
         className={`rounded-md border bg-white p-4 shadow-sm transition ${
-          spot.completed
-            ? 'border-neutral-200 opacity-70 dark:border-neutral-800 dark:bg-neutral-900'
-            : 'border-neutral-200 dark:border-neutral-800 dark:bg-neutral-900'
-        }`}
+          isDragging
+            ? 'border-brand-primary opacity-60'
+            : isDragOver
+              ? 'border-brand-primary ring-2 ring-brand-primary/30'
+              : spot.completed
+                ? 'border-neutral-200 opacity-70 dark:border-neutral-800'
+                : 'border-neutral-200 dark:border-neutral-800'
+        } dark:bg-neutral-900`}
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
@@ -281,6 +404,39 @@ function SpotItem({
             </div>
           )}
         </div>
+
+        {canManage && total > 1 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-neutral-200 pt-3 text-xs dark:border-neutral-800">
+            <span className="text-neutral-500 dark:text-neutral-400">
+              Reorder:
+            </span>
+            <div
+              draggable
+              onDragStart={onDragStart}
+              onDragEnd={onDragEnd}
+              className="cursor-grab select-none rounded-sm border border-neutral-300 px-2 py-1 font-medium text-neutral-700 active:cursor-grabbing dark:border-neutral-700 dark:text-neutral-300"
+              title="Drag to reorder"
+            >
+              Drag
+            </div>
+            <button
+              type="button"
+              onClick={onMoveUp}
+              disabled={index === 0}
+              className="rounded-sm border border-neutral-300 px-2 py-1 font-medium text-neutral-700 transition hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
+            >
+              Up
+            </button>
+            <button
+              type="button"
+              onClick={onMoveDown}
+              disabled={index === total - 1}
+              className="rounded-sm border border-neutral-300 px-2 py-1 font-medium text-neutral-700 transition hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
+            >
+              Down
+            </button>
+          </div>
+        )}
       </article>
     </li>
   );
